@@ -419,6 +419,51 @@ label.mini { display: block; font-size: 11px; color: var(--text-faint); margin-b
 .cal-ev { background: var(--accent); color: #fff; font-size: 11px; border-radius: 5px; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-ev:hover { background: var(--red); }
 
+/* ---------------- Workspaces ---------------- */
+.ws-bar { display: flex; align-items: center; gap: 6px; padding: 4px 4px 6px; }
+.ws-bar select {
+  flex: 1; min-width: 0; background: var(--bg-elev2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
+  font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.ws-bar select:focus { outline: none; border-color: var(--accent); }
+.ws-bar button {
+  flex-shrink: 0; background: var(--bg-elev2); border: 1px solid var(--border); color: var(--text-dim);
+  border-radius: 7px; width: 30px; height: 30px; cursor: pointer; font-size: 15px; line-height: 1;
+}
+.ws-bar button:hover { color: var(--text); border-color: var(--accent); }
+.ws-meta { padding: 0 6px 8px; font-size: 11px; color: var(--text-faint); border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+
+/* ---------------- Modal ---------------- */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,.55);
+  display: grid; place-items: center; z-index: 200;
+}
+.modal {
+  width: 440px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); overflow-y: auto;
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px;
+  padding: 20px 22px; box-shadow: 0 18px 50px rgba(0,0,0,.5);
+}
+.modal-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+.modal-label { display: block; font-size: 12px; color: var(--text-dim); margin: 12px 0 5px; }
+.modal-input {
+  width: 100%; background: var(--bg-elev2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 8px; padding: 9px 11px; font-family: inherit; font-size: 13px;
+}
+.modal-input:focus { outline: none; border-color: var(--accent); }
+textarea.modal-input { resize: vertical; }
+.modal-help { font-size: 11px; color: var(--text-faint); margin-top: 5px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+
+/* ---------------- Update banner ---------------- */
+.update-banner {
+  position: fixed; right: 18px; bottom: 18px; z-index: 210;
+  display: flex; align-items: center; gap: 12px;
+  background: var(--bg-elev2); border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px 16px; font-size: 13px; color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.45);
+}
+.update-banner.ready { border-color: var(--accent); }
+
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--bg-hover); border-radius: 6px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: #3a3a4a; }

@@ -6,8 +6,13 @@ const state = {
   settings: null,
   models: [],
   ollamaOk: false,
+  // workspaces (named groups of chats, each pinned to a model — AnythingLLM-style)
+  workspaces: [],
+  workspace: null,             // active workspace
+  // auto-update
+  update: null,                // { status, info, error, progress }
   // chat
-  conversation: null,          // { id, title, model, messages: [] }
+  conversation: null,          // { id, title, workspaceId, model, messages: [] }
   streaming: false,
   streamReqId: null,
   // notes
@@ -41,19 +46,160 @@ function toast(msg, kind = '') {
   toast._t = setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
+// A lightweight modal overlay. `onOk` may return true to keep the modal open
+// (e.g. on validation failure); anything else closes it.
+function showModal(title, bodyHtml, { okText = 'Save', onOk } = {}) {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal">
+      <div class="modal-title">${escapeHtml(title)}</div>
+      <div class="modal-body">${bodyHtml}</div>
+      <div class="modal-actions">
+        <button class="btn ghost" data-act="cancel">Cancel</button>
+        <button class="btn" data-act="ok">${escapeHtml(okText)}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  $('[data-act="cancel"]', overlay).addEventListener('click', close);
+  $('[data-act="ok"]', overlay).addEventListener('click', async () => {
+    const keepOpen = onOk ? await onOk(overlay) : false;
+    if (!keepOpen) close();
+  });
+  return overlay;
+}
+
+// ---------------------------------------------------------------------------
+// Auto-update UI
+// ---------------------------------------------------------------------------
+function registerUpdateHandler() {
+  api.updateState().then((st) => { state.update = st; renderUpdateBanner(); }).catch(() => {});
+  api.onUpdateStatus((st) => {
+    state.update = st;
+    renderUpdateBanner();
+    if (state.view === 'settings') {
+      const el = $('#update-status');
+      if (el) el.textContent = updateStatusLabel(st);
+      const restart = $('#restart-update');
+      if (restart) restart.style.display = st.status === 'downloaded' ? '' : 'none';
+    }
+  });
+}
+
+function updateStatusLabel(st) {
+  if (!st) return '';
+  switch (st.status) {
+    case 'checking': return 'Checking for updates…';
+    case 'available': return `Update ${st.info?.version || ''} found — downloading…`;
+    case 'downloading': return `Downloading update… ${st.progress || 0}%`;
+    case 'downloaded': return `Update ${st.info?.version || ''} downloaded — restart to apply.`;
+    case 'current': return "You're on the latest version.";
+    case 'dev': return 'Auto-update runs in the installed app only.';
+    case 'error': return `Update check failed: ${st.error || 'unknown error'}`;
+    default: return '';
+  }
+}
+
+function renderUpdateBanner() {
+  let el = $('#update-banner');
+  const st = state.update;
+  const show = st && (st.status === 'downloading' || st.status === 'downloaded');
+  if (!show) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'update-banner'; document.body.appendChild(el); }
+  if (st.status === 'downloading') {
+    el.className = 'update-banner';
+    el.innerHTML = `<span class="spin"></span> Downloading update… ${st.progress || 0}%`;
+  } else {
+    el.className = 'update-banner ready';
+    el.innerHTML = `<span>⬆️ Dog LLM ${escapeHtml(st.info?.version || '')} is ready to install.</span>
+      <button class="btn" id="upd-restart">Restart &amp; update</button>`;
+    $('#upd-restart', el).addEventListener('click', () => api.updateInstall());
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Bootstrap
 // ---------------------------------------------------------------------------
 async function init() {
   state.settings = await api.getSettings();
+  await loadWorkspaces();
   wireNav();
   registerChatStreamHandlers();
   registerAgentHandlers();
   registerResearchHandlers();
+  registerUpdateHandler();
   await refreshOllama();
   setView('chat');
   // Re-check Ollama connectivity periodically.
   setInterval(refreshOllama, 15000);
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces
+// ---------------------------------------------------------------------------
+async function loadWorkspaces() {
+  state.workspaces = await api.wsList();
+  let active = state.workspaces.find((w) => w.id === state.settings.activeWorkspaceId);
+  if (!active) active = state.workspaces[0];
+  state.workspace = active || null;
+  if (active && state.settings.activeWorkspaceId !== active.id) {
+    state.settings = await api.setSettings({ activeWorkspaceId: active.id });
+  }
+}
+
+async function setActiveWorkspace(id) {
+  state.workspace = state.workspaces.find((w) => w.id === id) || state.workspaces[0] || null;
+  state.conversation = null; // start fresh when entering a workspace
+  if (state.workspace) state.settings = await api.setSettings({ activeWorkspaceId: state.workspace.id });
+  if (state.view === 'chat') renderChat();
+}
+
+// The model a new chat in the active workspace should use.
+function workspaceModel() {
+  const wm = state.workspace?.model;
+  if (wm && state.models.some((m) => m.name === wm)) return wm;
+  return defaultModel();
+}
+
+function openWorkspaceEditor(ws) {
+  const isNew = !ws;
+  const w = ws || { name: '', model: workspaceModel(), systemPrompt: '' };
+  const modelOpts = state.models.length
+    ? state.models.map((m) => `<option value="${escapeAttr(m.name)}" ${m.name === w.model ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('')
+    : `<option value="">No models — pull one in Cookbook</option>`;
+  const body = `
+    <label class="modal-label">Workspace name</label>
+    <input id="ws-name" class="modal-input" placeholder="e.g. Research, Coding, Personal" value="${escapeAttr(w.name || '')}" />
+    <label class="modal-label">Model for this workspace</label>
+    <select id="ws-model" class="modal-input">${modelOpts}</select>
+    <div class="modal-help">New chats in this workspace use this model. You can still switch the model per chat.</div>
+    <label class="modal-label">Workspace system prompt (optional)</label>
+    <textarea id="ws-sys" class="modal-input" rows="3" placeholder="Sets how the model behaves for chats in this workspace…">${md.escapeHtml(w.systemPrompt || '')}</textarea>
+    ${isNew ? '' : `<button class="btn danger" id="ws-delete" style="margin-top:16px">Delete this workspace</button>`}`;
+  const overlay = showModal(isNew ? 'New workspace' : 'Workspace settings', body, {
+    okText: isNew ? 'Create' : 'Save',
+    onOk: async () => {
+      const name = $('#ws-name', overlay).value.trim();
+      if (!name) { toast('Give the workspace a name.', 'err'); return true; } // keep open
+      const saved = await api.wsSave({ ...w, name, model: $('#ws-model', overlay).value, systemPrompt: $('#ws-sys', overlay).value });
+      await loadWorkspaces();
+      await setActiveWorkspace(saved.id);
+      toast(isNew ? 'Workspace created' : 'Workspace saved', 'ok');
+    },
+  });
+  $('#ws-name', overlay)?.focus();
+  if (!isNew) {
+    $('#ws-delete', overlay).addEventListener('click', async () => {
+      if (!confirm(`Delete workspace “${w.name}” and all of its chats? This cannot be undone.`)) return;
+      await api.wsDelete(w.id);
+      overlay.remove();
+      await loadWorkspaces();
+      await setActiveWorkspace(state.workspaces[0]?.id);
+      toast('Workspace deleted', 'ok');
+    });
+  }
 }
 
 function wireNav() {
@@ -106,7 +252,7 @@ function defaultModel() {
 async function renderChat() {
   main.innerHTML = `
     <div class="topbar">
-      <h2>Chat</h2>
+      <h2>${escapeHtml(state.workspace?.name || 'Chat')}</h2>
       <label class="agent-toggle" title="Agent mode: lets the model use tools (web search, fetch, memory, calculator)">
         <input type="checkbox" id="agent-toggle" ${state.agentMode ? 'checked' : ''} />
         <span class="track"><span class="thumb"></span></span>
@@ -156,17 +302,27 @@ function populateModelSelect() {
     sel.innerHTML = `<option value="">No models — check Ollama</option>`;
     return;
   }
-  const current = state.conversation?.model || defaultModel();
+  const current = state.conversation?.model || workspaceModel();
   sel.innerHTML = state.models
     .map((m) => `<option value="${escapeAttr(m.name)}" ${m.name === current ? 'selected' : ''}>${m.name}</option>`)
     .join('');
 }
 
 async function renderConversationList() {
-  const convs = await api.convList();
+  const ws = state.workspace;
+  const convs = await api.convList(ws?.id);
+  const wsOptions = state.workspaces
+    .map((w) => `<option value="${escapeAttr(w.id)}" ${w.id === ws?.id ? 'selected' : ''}>${escapeHtml(w.name || 'Workspace')}</option>`)
+    .join('');
   sidebarList.innerHTML = `
-    <div class="list-head"><span>Conversations</span><button id="new-conv" title="New chat">＋</button></div>
-    ${convs.length ? '' : '<div class="empty-hint">No conversations yet.<br>Start chatting →</div>'}
+    <div class="ws-bar">
+      <select id="ws-select" title="Switch workspace">${wsOptions}</select>
+      <button id="ws-new" title="New workspace">＋</button>
+      <button id="ws-edit" title="Workspace settings">⚙</button>
+    </div>
+    <div class="ws-meta">🤖 ${escapeHtml(ws?.model || 'no model set')}</div>
+    <div class="list-head"><span>Chats</span><button id="new-conv" title="New chat">＋</button></div>
+    ${convs.length ? '' : '<div class="empty-hint">No chats in this workspace yet.<br>Start one →</div>'}
     ${convs.map((c) => `
       <div class="list-item ${state.conversation?.id === c.id ? 'active' : ''}" data-id="${c.id}">
         <span class="title">${escapeHtml(c.title || 'Untitled')}</span>
@@ -174,6 +330,9 @@ async function renderConversationList() {
         <button class="del" data-id="${c.id}" title="Delete">🗑</button>
       </div>`).join('')}`;
 
+  $('#ws-select').addEventListener('change', (e) => setActiveWorkspace(e.target.value));
+  $('#ws-new').addEventListener('click', () => openWorkspaceEditor(null));
+  $('#ws-edit').addEventListener('click', () => state.workspace && openWorkspaceEditor(state.workspace));
   $('#new-conv').addEventListener('click', newConversation);
   $$('.list-item', sidebarList).forEach((el) =>
     el.addEventListener('click', (e) => { if (!e.target.classList.contains('del')) openConversation(el.dataset.id); }));
@@ -188,7 +347,7 @@ async function renderConversationList() {
 }
 
 function newConversation() {
-  state.conversation = { id: uid(), title: '', model: defaultModel(), messages: [] };
+  state.conversation = { id: uid(), title: '', workspaceId: state.workspace?.id, model: workspaceModel(), messages: [] };
   populateModelSelect();
   renderConversationList();
   renderMessages();
@@ -331,7 +490,9 @@ async function onSend() {
 
   // ---- normal chat (streaming) with optional RAG memory context ----
   const msgs = [];
-  if (state.settings.systemPrompt) msgs.push({ role: 'system', content: state.settings.systemPrompt });
+  // A workspace's own system prompt wins; otherwise fall back to the global one.
+  const sysPrompt = state.workspace?.systemPrompt || state.settings.systemPrompt;
+  if (sysPrompt) msgs.push({ role: 'system', content: sysPrompt });
   const memCtx = await api.memContext(text);
   if (memCtx) msgs.push({ role: 'system', content: memCtx });
   msgs.push(...history);
@@ -917,11 +1078,17 @@ async function renderSettings() {
       </div>
 
       <div class="panel" style="margin-top:18px">
-        <h3>About</h3>
+        <h3>About & updates</h3>
         <div class="desc">
           🐕 Dog LLM ${sys.appVersion} · Electron ${sys.electron}<br>
           A local-first AI workspace. Everything — chats, notes, memory, calendar, settings — is stored on this machine under your user-data folder. Nothing is sent anywhere except to your own Ollama server and (for web/email features) the services you point it at.
         </div>
+        <div style="margin-top:12px">
+          <button class="btn ghost" id="check-update">Check for updates</button>
+          <button class="btn" id="restart-update" style="margin-left:8px;display:${state.update?.status === 'downloaded' ? '' : 'none'}">Restart &amp; update</button>
+          <span id="update-status" class="help" style="margin-left:10px">${escapeHtml(updateStatusLabel(state.update))}</span>
+        </div>
+        <div class="help" style="margin-top:6px">Dog LLM checks GitHub for a newer release on launch and installs it on restart. The installed app updates automatically; the portable build does not.</div>
       </div>
     </div></div>`;
 
@@ -947,6 +1114,14 @@ async function renderSettings() {
     toast('Settings saved', 'ok');
     await refreshOllama();
   });
+
+  $('#check-update').addEventListener('click', async () => {
+    const el = $('#update-status');
+    el.textContent = 'Checking for updates…';
+    const r = await api.updateCheck();
+    if (!r.ok && r.error) el.textContent = r.error;
+  });
+  $('#restart-update').addEventListener('click', () => api.updateInstall());
 
   $('#test-caldav').addEventListener('click', async () => {
     const el = $('#caldav-test-result');

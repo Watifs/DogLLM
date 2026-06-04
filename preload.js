@@ -27,8 +27,14 @@ contextBridge.exposeInMainWorld('api', {
   onChatDone: (cb) => subscribe('ollama:chat:done', cb),
   onChatError: (cb) => subscribe('ollama:chat:error', cb),
 
+  // workspaces
+  wsList: () => ipcRenderer.invoke('ws:list'),
+  wsGet: (id) => ipcRenderer.invoke('ws:get', id),
+  wsSave: (w) => ipcRenderer.invoke('ws:save', w),
+  wsDelete: (id) => ipcRenderer.invoke('ws:delete', id),
+
   // conversations
-  convList: () => ipcRenderer.invoke('conv:list'),
+  convList: (workspaceId) => ipcRenderer.invoke('conv:list', workspaceId),
   convGet: (id) => ipcRenderer.invoke('conv:get', id),
   convSave: (c) => ipcRenderer.invoke('conv:save', c),
   convDelete: (id) => ipcRenderer.invoke('conv:delete', id),
@@ -103,6 +109,12 @@ contextBridge.exposeInMainWorld('api', {
   // vision + one-shot llm
   visionDescribe: (payload) => ipcRenderer.invoke('vision:describe', payload),
   llmOnce: (payload) => ipcRenderer.invoke('llm:once', payload),
+
+  // auto-update
+  updateState: () => ipcRenderer.invoke('update:state'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  onUpdateStatus: (cb) => subscribe('update:status', cb),
 });
 
 function subscribe(channel, cb) {

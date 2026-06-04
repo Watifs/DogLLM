@@ -8,6 +8,7 @@ class Store {
     this.baseDir = baseDir;
     this.dirs = {
       root: baseDir,
+      workspaces: path.join(baseDir, 'workspaces'),
       conversations: path.join(baseDir, 'conversations'),
       notes: path.join(baseDir, 'notes'),
       events: path.join(baseDir, 'events'),
@@ -41,6 +42,8 @@ class Store {
       ollamaUrl: 'http://localhost:11434',
       theme: 'dark',
       defaultModel: '',
+      // active workspace (chats are organized into named workspaces, each with its own model)
+      activeWorkspaceId: '',
       systemPrompt: '',
       embedModel: 'nomic-embed-text',
       useMemory: true,
@@ -99,8 +102,34 @@ class Store {
     return true;
   }
 
+  // ---- workspaces ----
+  // A workspace groups chats and pins a default model (AnythingLLM-style).
+  listWorkspaces() {
+    const items = this._list('workspaces');
+    // Guarantee at least one workspace exists so the UI always has a home.
+    if (!items.length) {
+      const w = this.saveWorkspace({ name: 'My Workspace', model: '', systemPrompt: '' });
+      return [w];
+    }
+    return items;
+  }
+  getWorkspace(id) { return this._get('workspaces', id); }
+  saveWorkspace(w) { return this._save('workspaces', w); }
+  deleteWorkspace(id) {
+    // Remove the workspace and every conversation that lives inside it.
+    for (const c of this._list('conversations')) {
+      if (c.workspaceId === id) this._delete('conversations', c.id);
+    }
+    return this._delete('workspaces', id);
+  }
+
   // ---- conversations ----
-  listConversations() { return this._list('conversations'); }
+  // When a workspaceId is given, only that workspace's conversations are returned.
+  listConversations(workspaceId) {
+    const all = this._list('conversations');
+    if (!workspaceId) return all;
+    return all.filter((c) => c.workspaceId === workspaceId);
+  }
   getConversation(id) { return this._get('conversations', id); }
   saveConversation(c) { return this._save('conversations', c); }
   deleteConversation(id) { return this._delete('conversations', id); }

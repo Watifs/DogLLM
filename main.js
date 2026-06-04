@@ -2,6 +2,7 @@
 // Talks to a local Ollama server, persists everything to disk, and exposes a
 // small, safe IPC surface to the renderer via preload.js.
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const os = require('os');
 const { Store } = require('./store');
@@ -62,11 +63,61 @@ app.whenReady().then(() => {
   mcpMgr.connectAll(store.getSettings().mcpServers || []).catch(() => {});
   registerIpc();
   createWindow();
+  setupAutoUpdate();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Auto-update (electron-updater + GitHub releases)
+// ---------------------------------------------------------------------------
+// On launch the installed app phones home to the GitHub releases feed. If a
+// newer version exists it is downloaded in the background; once ready the user
+// is offered a one-click "restart & update". Only meaningful for the packaged
+// NSIS install — in dev or the portable build the check simply no-ops.
+let updateState = { status: 'idle', info: null, error: null, progress: 0 };
+
+function sendUpdate(payload) {
+  updateState = { ...updateState, ...payload };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:status', updateState);
+  }
+}
+
+function setupAutoUpdate() {
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => sendUpdate({ status: 'checking', error: null }));
+  autoUpdater.on('update-available', (info) => sendUpdate({ status: 'available', info }));
+  autoUpdater.on('update-not-available', (info) => sendUpdate({ status: 'current', info }));
+  autoUpdater.on('download-progress', (p) => sendUpdate({ status: 'downloading', progress: Math.round(p.percent || 0) }));
+  autoUpdater.on('error', (err) => sendUpdate({ status: 'error', error: String(err?.message || err) }));
+  autoUpdater.on('update-downloaded', async (info) => {
+    sendUpdate({ status: 'downloaded', info });
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      buttons: ['Restart now', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'Update ready',
+      message: `Dog LLM ${info?.version || ''} has been downloaded.`,
+      detail: 'Restart the app to finish updating. Your data is untouched.',
+    });
+    if (response === 0) {
+      setImmediate(() => autoUpdater.quitAndInstall());
+    }
+  });
+
+  // Only run real update checks for a packaged, updatable install.
+  if (app.isPackaged) {
+    autoUpdater.checkForUpdates().catch((e) => sendUpdate({ status: 'error', error: String(e?.message || e) }));
+  } else {
+    sendUpdate({ status: 'dev' });
+  }
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
@@ -265,8 +316,14 @@ function registerIpc() {
     return { ok: true };
   });
 
+  // ---- workspaces ----
+  ipcMain.handle('ws:list', () => store.listWorkspaces());
+  ipcMain.handle('ws:get', (_e, id) => store.getWorkspace(id));
+  ipcMain.handle('ws:save', (_e, w) => store.saveWorkspace(w));
+  ipcMain.handle('ws:delete', (_e, id) => store.deleteWorkspace(id));
+
   // ---- conversations ----
-  ipcMain.handle('conv:list', () => store.listConversations());
+  ipcMain.handle('conv:list', (_e, workspaceId) => store.listConversations(workspaceId));
   ipcMain.handle('conv:get', (_e, id) => store.getConversation(id));
   ipcMain.handle('conv:save', (_e, c) => store.saveConversation(c));
   ipcMain.handle('conv:delete', (_e, id) => store.deleteConversation(id));
@@ -472,4 +529,13 @@ function registerIpc() {
     try { const m = await chatOnce({ model, messages }); return { ok: true, content: m.content || '' }; }
     catch (err) { return { ok: false, error: String(err.message || err) }; }
   });
+
+  // ---- auto-update ----
+  ipcMain.handle('update:state', () => updateState);
+  ipcMain.handle('update:check', async () => {
+    if (!app.isPackaged) { sendUpdate({ status: 'dev' }); return { ok: false, error: 'Updates only run in the installed app.' }; }
+    try { await autoUpdater.checkForUpdates(); return { ok: true }; }
+    catch (e) { const error = String(e?.message || e); sendUpdate({ status: 'error', error }); return { ok: false, error }; }
+  });
+  ipcMain.handle('update:install', () => { autoUpdater.quitAndInstall(); return { ok: true }; });
 }

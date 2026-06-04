@@ -8,10 +8,10 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "dist": "electron-builder",
-    "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac",
-    "dist:all": "electron-builder -mw"
+    "dist": "electron-builder && node scripts/postbuild.js",
+    "dist:win": "electron-builder --win && node scripts/postbuild.js",
+    "dist:mac": "electron-builder --mac && node scripts/postbuild.js",
+    "dist:all": "electron-builder -mw && node scripts/postbuild.js"
   },
   "build": {
     "appId": "com.dogllm.app",
@@ -35,14 +35,20 @@
     },
     "win": {
       "target": [
-        "nsis"
+        "portable",
+        "nsis",
+        "zip"
       ],
-      "artifactName": "Dog-LLM-Setup-${version}.${ext}"
+      "artifactName": "Dog-LLM-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "DogLLM-Portable-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "artifactName": "Dog-LLM-Setup-${version}.${ext}"
     },
     "mac": {
       "target": [

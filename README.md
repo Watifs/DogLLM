@@ -67,13 +67,23 @@ npm start
 
 ## Build the desktop apps
 
-The app is configured for cross-platform packaging via **electron-builder**:
+The app is configured for cross-platform packaging via **electron-builder**. After
+each build, a postbuild step copies the launchable artifacts up to the **project
+root** (so the latest build is always sitting right there, not buried in `dist/`).
 
 ```powershell
-npm run dist:win    # -> dist/Dog-LLM-Setup-<version>.exe   (Windows, NSIS installer)
-npm run dist:mac    # -> dist/Dog-LLM-<version>-<arch>.dmg   (macOS .app, run ON macOS)
-npm run dist:all    # both (mac target only works on macOS)
+npm run dist:win    # Windows — produces all three of:
+                    #   DogLLM-Portable-<version>.exe  ← single self-contained .exe, just double-click & run
+                    #   Dog-LLM-Setup-<version>.exe    ← NSIS installer (Start Menu + desktop shortcut)
+                    #   Dog-LLM-<version>.zip          ← zipped app folder (unzip → run "Dog LLM.exe")
+npm run dist:mac    # macOS .app/.dmg (run ON macOS)
+npm run dist:all    # both
 ```
+
+**Hand this to a user:** `DogLLM-Portable-<version>.exe` is fully self-contained
+(Electron + Node + all app code & dependencies bundled inside). They just double-
+click it — no install. The only things it does *not* include are **Ollama** and the
+**LLM models**, which the user installs separately (see Prerequisites).
 
 > **Why `.app` builds need macOS:** Apple's app format and code-signing tooling
 > only run on macOS. To produce *both* artifacts automatically on every change,

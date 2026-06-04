@@ -124,6 +124,7 @@ function renderUpdateBanner() {
 // ---------------------------------------------------------------------------
 async function init() {
   state.settings = await api.getSettings();
+  Themes.apply(state.settings);
   await loadWorkspaces();
   wireNav();
   registerChatStreamHandlers();
@@ -592,7 +593,11 @@ const SUGGESTED_MODELS = ['llama3.2', 'llama3.1', 'qwen2.5', 'phi3.5', 'gemma2',
 
 async function renderCookbook() {
   sidebarList.innerHTML = `<div class="empty-hint">Manage and download local models here. Models are served by Ollama.</div>`;
-  const sys = await api.systemInfo();
+  const rec = await api.recommendModels();
+  const sys = rec.hardware;
+  const gpuLine = sys.gpu
+    ? `${escapeHtml(sys.gpu)}${sys.vramGB ? ` · ${sys.vramGB} GB${sys.unifiedMemory ? ' shared' : ' VRAM'}` : ''}`
+    : 'None detected (CPU only)';
   main.innerHTML = `
     <div class="topbar"><h2>Cookbook</h2><div class="spacer"></div>
       <button class="btn ghost" id="refresh-models">↻ Refresh</button></div>
@@ -605,8 +610,14 @@ async function renderCookbook() {
           <div class="hw-card"><div class="k">CPU</div><div class="v" style="font-size:13px">${escapeHtml(sys.cpu)}</div></div>
           <div class="hw-card"><div class="k">Cores</div><div class="v">${sys.cores}</div></div>
           <div class="hw-card"><div class="k">System RAM</div><div class="v">${sys.totalRamGB} GB</div></div>
-          <div class="hw-card"><div class="k">Platform</div><div class="v" style="font-size:14px">${sys.platform} / ${sys.arch}</div></div>
+          <div class="hw-card"><div class="k">GPU</div><div class="v" style="font-size:13px">${gpuLine}</div></div>
         </div>
+      </div>
+
+      <div class="panel">
+        <h3>Recommended for your machine</h3>
+        <div class="desc">Ranked from most to least compatible. <span class="rec-best-key">★</span> = best pick for your hardware. Click Pull to download.</div>
+        <div class="rec-list" id="rec-list">${renderRecommendations(rec)}</div>
       </div>
 
       <div class="panel">
@@ -635,9 +646,36 @@ async function renderCookbook() {
   $('#pull-btn').addEventListener('click', doPull);
   $('#pull-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') doPull(); });
   $$('.chip').forEach((c) => c.addEventListener('click', () => { $('#pull-input').value = c.textContent; doPull(); }));
+  $$('[data-rec-pull]').forEach((b) => b.addEventListener('click', () => {
+    $('#pull-input').value = b.dataset.recPull;
+    doPull();
+    $('#pull-input').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
 
   await refreshOllama();
   renderInstalled();
+}
+
+// Build the ranked recommendation cards (most → least compatible).
+function renderRecommendations(rec) {
+  const list = (rec && rec.recommendations) || [];
+  if (!list.length) return `<div class="empty-hint">Could not detect hardware.</div>`;
+  return list.map((m) => {
+    const best = m.name === rec.bestPick;
+    return `
+      <div class="rec-card v-${m.verdict}${best ? ' best' : ''}">
+        <div class="rec-info">
+          <div class="rec-name">${best ? '<span class="rec-star" title="Best pick for your machine">★</span>' : ''}${escapeHtml(m.name)}
+            <span class="rec-cat">${escapeHtml(m.category)}</span></div>
+          <div class="rec-blurb">${escapeHtml(m.blurb)}</div>
+        </div>
+        <div class="rec-right">
+          <span class="rec-verdict v-${m.verdict}">${escapeHtml(m.label)}</span>
+          <span class="rec-size">${m.sizeGB} GB download</span>
+          <button class="btn sm" data-rec-pull="${escapeAttr(m.name)}">Pull</button>
+        </div>
+      </div>`;
+  }).join('');
 }
 
 function fmtSize(bytes) {
@@ -987,6 +1025,152 @@ async function doMemSearch() {
 // ===========================================================================
 // SETTINGS
 // ===========================================================================
+// ===========================================================================
+// APPEARANCE / THEME EDITOR
+// ===========================================================================
+function activeThemeId() {
+  const id = state.settings.theme || 'midnight';
+  return id === 'dark' ? 'midnight' : id;
+}
+
+function themeCardHTML(t, isCustom) {
+  const v = t.vars;
+  const active = t.id === activeThemeId();
+  return `
+    <div class="theme-card${active ? ' active' : ''}" data-theme="${escapeAttr(t.id)}" role="button" tabindex="0">
+      ${isCustom ? `<span class="theme-del" data-del-theme="${escapeAttr(t.id)}" title="Delete theme">✕</span>` : ''}
+      <div class="theme-preview" style="background:${v['--bg']};border-color:${v['--border']}">
+        <span class="tp-bar" style="background:${v['--bg-elev2']}"></span>
+        <span class="tp-dot" style="background:${v['--accent']}"></span>
+        <span class="tp-line" style="background:${v['--text']}"></span>
+        <span class="tp-line short" style="background:${v['--text-dim']}"></span>
+      </div>
+      <div class="theme-name">${escapeHtml(t.name)}${isCustom ? ' <span class="theme-tag">custom</span>' : ''}</div>
+    </div>`;
+}
+
+function appearancePanelHTML() {
+  const customs = state.settings.customThemes || [];
+  return `
+    <div class="panel" id="appearance-panel" style="margin-bottom:20px">
+      <h3>🎨 Appearance & themes</h3>
+      <div class="desc">Pick a theme or build your own. Changes apply instantly and save automatically.</div>
+      <div class="theme-grid">
+        ${Themes.PRESETS.map((t) => themeCardHTML(t, false)).join('')}
+        ${customs.map((t) => themeCardHTML(t, true)).join('')}
+      </div>
+      <button class="btn ghost" id="open-theme-editor" style="margin-top:14px">🛠 ${customs.some((t) => t.id === activeThemeId()) ? 'Edit this custom theme' : 'Create a custom theme'}</button>
+      <div id="theme-editor" class="theme-editor"></div>
+    </div>`;
+}
+
+function themeEditorHTML(seedVars, seedName) {
+  const radius = parseInt(seedVars['--radius']) || 10;
+  return `
+    <div class="theme-editor-grid">
+      ${Themes.EDITABLE.map(({ key, label }) => `
+        <label class="ce">
+          <input type="color" data-var="${key}" value="${escapeAttr(seedVars[key] || '#000000')}">
+          <span>${label}</span>
+        </label>`).join('')}
+      <label class="ce range">
+        <span>Corner radius — <b id="radius-val">${radius}px</b></span>
+        <input type="range" min="0" max="20" data-var="--radius" value="${radius}">
+      </label>
+    </div>
+    <div class="theme-editor-actions">
+      <input id="theme-name" class="modal-input" placeholder="My theme" value="${escapeAttr(seedName || '')}">
+      <button class="btn" id="save-theme">Save theme</button>
+      <button class="btn ghost" id="reset-theme">Reset preview</button>
+    </div>`;
+}
+
+function wireAppearance() {
+  const selectTheme = async (id) => {
+    state.settings = await api.setSettings({ theme: id });
+    Themes.apply(state.settings);
+    $$('#appearance-panel .theme-card').forEach((x) => x.classList.toggle('active', x.dataset.theme === id));
+    const btn = $('#open-theme-editor');
+    if (btn) btn.textContent = '🛠 ' + ((state.settings.customThemes || []).some((t) => t.id === id) ? 'Edit this custom theme' : 'Create a custom theme');
+  };
+
+  $$('#appearance-panel .theme-card').forEach((c) => {
+    c.addEventListener('click', (e) => {
+      if (e.target.closest('[data-del-theme]')) return;
+      selectTheme(c.dataset.theme);
+    });
+    c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTheme(c.dataset.theme); } });
+  });
+
+  $$('#appearance-panel [data-del-theme]').forEach((b) =>
+    b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.delTheme;
+      if (!confirm('Delete this custom theme?')) return;
+      const customs = (state.settings.customThemes || []).filter((t) => t.id !== id);
+      const patch = { customThemes: customs };
+      if (state.settings.theme === id) patch.theme = 'midnight';
+      state.settings = await api.setSettings(patch);
+      Themes.apply(state.settings);
+      renderSettings();
+    }));
+
+  $('#open-theme-editor').addEventListener('click', () => openThemeEditor());
+}
+
+function openThemeEditor() {
+  const ed = $('#theme-editor');
+  if (ed.classList.contains('open')) { ed.classList.remove('open'); ed.innerHTML = ''; return; }
+
+  const active = Themes.resolve(state.settings);
+  const editingCustom = active.custom ? active : null;
+  const seed = { ...active.vars };
+  const seedName = editingCustom ? editingCustom.name : '';
+
+  ed.classList.add('open');
+  ed.innerHTML = themeEditorHTML(seed, seedName);
+
+  const editVars = { ...seed };
+  const preview = () => Themes.applyVars(editVars, Themes.isDark(editVars));
+
+  $$('#theme-editor [data-var]').forEach((inp) =>
+    inp.addEventListener('input', () => {
+      if (inp.type === 'range') {
+        editVars['--radius'] = parseInt(inp.value);
+        $('#radius-val').textContent = inp.value + 'px';
+      } else {
+        editVars[inp.dataset.var] = inp.value;
+      }
+      preview();
+    }));
+
+  $('#reset-theme').addEventListener('click', () => {
+    Themes.apply(state.settings);
+    $$('#theme-editor [data-var]').forEach((inp) => {
+      inp.value = inp.type === 'range' ? (parseInt(seed['--radius']) || 10) : (seed[inp.dataset.var] || '#000000');
+    });
+    Object.assign(editVars, seed);
+    const rv = $('#radius-val'); if (rv) rv.textContent = (parseInt(seed['--radius']) || 10) + 'px';
+  });
+
+  $('#save-theme').addEventListener('click', async () => {
+    const name = ($('#theme-name').value || '').trim() || 'Custom theme';
+    const id = editingCustom ? editingCustom.id : 'custom-' + Date.now().toString(36);
+    const vars = {};
+    Themes.EDITABLE.forEach(({ key }) => { vars[key] = editVars[key]; });
+    vars['--radius'] = editVars['--radius'] != null ? editVars['--radius'] : 10;
+    const theme = { id, name, dark: Themes.isDark(vars), vars };
+    const customs = (state.settings.customThemes || []).filter((t) => t.id !== id);
+    customs.push(theme);
+    state.settings = await api.setSettings({ customThemes: customs, theme: id });
+    Themes.apply(state.settings);
+    toast('Theme saved', 'ok');
+    renderSettings();
+  });
+
+  ed.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 async function renderSettings() {
   sidebarList.innerHTML = `<div class="empty-hint">App preferences, Ollama connection, and the default model & system prompt.</div>`;
   const s = state.settings;
@@ -994,6 +1178,8 @@ async function renderSettings() {
   main.innerHTML = `
     <div class="topbar"><h2>Settings</h2></div>
     <div class="view-body"><div class="settings">
+
+      ${appearancePanelHTML()}
 
       <div class="field">
         <label>Ollama server URL</label>
@@ -1091,6 +1277,8 @@ async function renderSettings() {
         <div class="help" style="margin-top:6px">Dog LLM checks GitHub for a newer release on launch and installs it on restart. The installed app updates automatically; the portable build does not.</div>
       </div>
     </div></div>`;
+
+  wireAppearance();
 
   $('#save-settings').addEventListener('click', async () => {
     state.settings = await api.setSettings({

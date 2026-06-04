@@ -40,7 +40,9 @@ class Store {
   getSettings() {
     return this._readJSON(this.settingsPath, {
       ollamaUrl: 'http://localhost:11434',
-      theme: 'dark',
+      theme: 'midnight',
+      // user-created themes: [{ id, name, dark, vars: { '--bg': '#...', ... } }]
+      customThemes: [],
       defaultModel: '',
       // active workspace (chats are organized into named workspaces, each with its own model)
       activeWorkspaceId: '',

@@ -39,7 +39,11 @@ Everything stays on your machine; the app only talks to your own local
 - **📅 Calendar** — local month-view calendar; add events manually or by **natural
   language** ("dentist next Tuesday 3pm") parsed by a local model.
 - **📦 Cookbook** — browse installed models, one-click pull any Ollama model with
-  live progress, delete models, hardware overview.
+  live progress, delete models, hardware overview, and **hardware-aware model
+  recommendations**: detects your CPU/RAM/GPU (VRAM) and ranks popular models from
+  most to least compatible — *runs fast on your GPU → runs great → runs OK → tight
+  fit → won't fit* — with a ★ best pick. You can also just ask in Agent mode
+  ("which models can I run?") and the `recommend_models` tool answers from your specs.
 - **📒 Notes** — a plain, distraction-free notepad (Apple-Notes style): a list of
   notes that auto-title from the first line, single writing surface, autosave.
 - **📝 Documents** — markdown editor with live split-pane preview, AI assist, export.

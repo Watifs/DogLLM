@@ -1,6 +1,6 @@
 {
   "name": "dog-llm",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Dog LLM — a self-hosted, local-first AI workspace desktop app (Ollama-powered) with agent mode, memory/RAG, and web tools",
   "main": "main.js",
   "author": "",
@@ -28,6 +28,7 @@
       "mail.js",
       "mcp.js",
       "caldav.js",
+      "recommend.js",
       "renderer/**/*"
     ],
     "directories": {

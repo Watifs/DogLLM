@@ -72,6 +72,14 @@ const TOOL_DEFS = [
   {
     type: 'function',
     function: {
+      name: 'recommend_models',
+      description: "Recommend local LLMs that fit the user's hardware, ranked from most to least compatible. Use this whenever the user asks which models they can run, what to download, or for a model suggestion. Returns detected CPU/RAM/GPU plus each model with a verdict (runs fast on GPU / runs great / runs OK / tight fit / won't fit), download size, and the exact 'ollama pull' tag.",
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'calculate',
       description: 'Evaluate a basic arithmetic expression (supports + - * / % ** parentheses).',
       parameters: {
@@ -118,6 +126,22 @@ function makeExecutor(deps) {
       case 'memory_save': {
         const m = await deps.memory.add(args.text, 'agent');
         return { saved: true, id: m.id };
+      }
+      case 'recommend_models': {
+        if (!deps.recommend) return { error: 'Hardware recommendation is unavailable.' };
+        const { hardware, recommendations, bestPick } = await deps.recommend();
+        return {
+          hardware,
+          bestPick,
+          models: recommendations.map((r) => ({
+            name: r.name,
+            params_billion: r.params,
+            download_gb: r.sizeGB,
+            verdict: r.label,
+            category: r.category,
+            about: r.blurb,
+          })),
+        };
       }
       case 'current_datetime':
         return { datetime: new Date().toString(), iso: new Date().toISOString() };

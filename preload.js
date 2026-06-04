@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   systemInfo: () => ipcRenderer.invoke('system:info'),
+  recommendModels: () => ipcRenderer.invoke('recommend:models'),
 
   // ollama
   ollamaPing: () => ipcRenderer.invoke('ollama:ping'),

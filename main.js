@@ -15,6 +15,7 @@ const mail = require('./mail');
 const { TOOL_DEFS } = require('./tools');
 const { McpManager } = require('./mcp');
 const caldav = require('./caldav');
+const { getHardware, rankModels } = require('./recommend');
 
 let store;
 let memory;       // MemoryStore (RAG)
@@ -57,7 +58,15 @@ app.whenReady().then(() => {
   store = new Store(dataDir);
   memory = new MemoryStore(path.join(dataDir, 'memory.json'), embedText);
   docs = new DocStore(path.join(dataDir, 'docs.json'), embedText);
-  execTool = makeExecutor({ web, memory, docs });
+  execTool = makeExecutor({
+    web,
+    memory,
+    docs,
+    recommend: async () => {
+      const hw = await getHardware();
+      return { hardware: hw, ...rankModels(hw) };
+    },
+  });
   mcpMgr = new McpManager();
   // Connect any configured MCP servers in the background (non-blocking).
   mcpMgr.connectAll(store.getSettings().mcpServers || []).catch(() => {});
@@ -202,17 +211,15 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => store.getSettings());
   ipcMain.handle('settings:set', (_e, patch) => store.setSettings(patch));
 
-  ipcMain.handle('system:info', () => {
-    const mem = os.totalmem() / 1024 ** 3;
-    return {
-      platform: process.platform,
-      arch: process.arch,
-      cpu: os.cpus()[0]?.model?.trim() || 'Unknown CPU',
-      cores: os.cpus().length,
-      totalRamGB: Math.round(mem * 10) / 10,
-      appVersion: app.getVersion(),
-      electron: process.versions.electron,
-    };
+  ipcMain.handle('system:info', async () => {
+    const hw = await getHardware();
+    return { ...hw, appVersion: app.getVersion(), electron: process.versions.electron };
+  });
+
+  // Curated model catalog ranked for this machine (most → least compatible).
+  ipcMain.handle('recommend:models', async () => {
+    const hw = await getHardware();
+    return { hardware: hw, ...rankModels(hw) };
   });
 
   // ---- Ollama: connectivity & models ----

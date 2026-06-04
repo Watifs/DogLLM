@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+  <title>Dog LLM</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Sidebar -->
+    <aside id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">🐕</div>
+        <div class="brand-text">
+          <strong>Dog LLM</strong>
+          <span>local AI workspace</span>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="chat"><span class="ic">💬</span> Chat</button>
+        <button class="nav-btn" data-view="compare"><span class="ic">⚖️</span> Compare</button>
+        <button class="nav-btn" data-view="research"><span class="ic">🔬</span> Deep Research</button>
+        <button class="nav-btn" data-view="qnotes"><span class="ic">📒</span> Notes</button>
+        <button class="nav-btn" data-view="notes"><span class="ic">📝</span> Documents</button>
+        <button class="nav-btn" data-view="images"><span class="ic">🖼️</span> Images</button>
+        <button class="nav-btn" data-view="email"><span class="ic">✉️</span> Email</button>
+        <button class="nav-btn" data-view="calendar"><span class="ic">📅</span> Calendar</button>
+        <button class="nav-btn" data-view="memory"><span class="ic">🧠</span> Memory</button>
+        <button class="nav-btn" data-view="cookbook"><span class="ic">📦</span> Cookbook</button>
+        <button class="nav-btn" data-view="settings"><span class="ic">⚙️</span> Settings</button>
+      </nav>
+
+      <div id="sidebar-list" class="sidebar-list"><!-- contextual list (conversations/notes) --></div>
+
+      <div class="sidebar-footer">
+        <div id="ollama-status" class="status status-unknown">
+          <span class="dot"></span><span class="label">Checking Ollama…</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main panel -->
+    <main id="main"><!-- views render here --></main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
